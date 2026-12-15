@@ -66,8 +66,7 @@ app.get("/api/ready", async (_req, res) => {
     res.status(503).json({ status: "not_ready", database: "unavailable" });
   }
 });
-app.use("/api/auth", authLimiter);
-app.post("/api/auth/login", async (req, res, next) => {
+app.post("/api/auth/login", authLimiter, async (req, res, next) => {
   try {
     const parsed = loginSchema.safeParse(req.body);
     if (!parsed.success) { res.status(400).json({ error: "Invalid login details", issues: parsed.error.flatten() }); return; }
