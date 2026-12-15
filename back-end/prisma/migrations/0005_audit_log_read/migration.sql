@@ -1,0 +1,1 @@
+ALTER TYPE "PermissionName" ADD VALUE 'AUDIT_LOG_READ';

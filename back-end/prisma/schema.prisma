@@ -1,0 +1,475 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum RoleName {
+  SUPER_ADMIN
+  ORG_ADMIN
+  IT_ADMIN
+  HR_ADMIN
+  DEPARTMENT_MANAGER
+  EMPLOYEE
+}
+
+enum PermissionName {
+  DASHBOARD_READ
+  EMPLOYEE_READ
+  EMPLOYEE_WRITE
+  DEPARTMENT_READ
+  DEPARTMENT_WRITE
+  DEVICE_READ
+  DEVICE_ENROLL
+  DEVICE_REVOKE
+  BROWSER_ACTIVITY_READ
+  APPLICATION_ACTIVITY_READ
+  POLICY_MANAGE
+  AUDIT_LOG_READ
+  REPORT_READ
+  DEVICE_COMMAND
+  ROLE_PERMISSION_MANAGE
+}
+
+enum DeviceCommandType {
+  LOCK_WORKSTATION
+}
+
+enum DeviceCommandStatus {
+  PENDING
+  ACKNOWLEDGED
+  FAILED
+  EXPIRED
+}
+
+enum PolicyScope {
+  ORGANIZATION
+  DEPARTMENT
+  EMPLOYEE
+  DEVICE
+}
+
+enum DevicePresence {
+  ONLINE
+  OFFLINE
+}
+
+enum EmployeePresence {
+  ACTIVE
+  IDLE
+  LOCKED
+}
+
+enum EmploymentStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum ActivityKind {
+  ACTIVE
+  IDLE
+}
+
+enum NotificationStatus {
+  PENDING
+  ACKNOWLEDGED
+  DISMISSED
+}
+
+enum BrowserName {
+  CHROME
+  EDGE
+}
+
+model Organization {
+  id               String             @id @default(cuid())
+  name             String
+  timezone         String             @default("UTC")
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+  departments      Department[]
+  users            User[]
+  employees        Employee[]
+  devices          Device[]
+  policies         MonitoringPolicy[]
+  auditLogs        AuditLog[]
+  policyViolations PolicyViolation[]
+  notifications    Notification[]
+  activitySessions ActivitySession[]
+  enrollments      DeviceEnrollment[]
+  browserActivity  BrowserActivity[]
+  applicationActivity ApplicationActivity[]
+  screenshots       Screenshot[]
+  rolePermissions RolePermission[]
+  policyExceptions PolicyException[]
+  deviceCommands   DeviceCommand[]
+
+  @@index([name])
+}
+
+model User {
+  id                String             @id @default(cuid())
+  organizationId    String
+  organization      Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  email             String
+  name              String
+  passwordHash      String
+  role              RoleName
+  departmentId      String?
+  department        Department?        @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  active            Boolean            @default(true)
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+  refreshTokens     RefreshToken[]
+  auditLogs         AuditLog[]
+  deviceEnrollments DeviceEnrollment[] @relation("EnrollmentCreator")
+  createdPolicyExceptions PolicyException[]
+  issuedDeviceCommands DeviceCommand[]
+
+  @@unique([organizationId, email])
+  @@index([organizationId, role])
+}
+
+model RolePermission {
+  id             String         @id @default(cuid())
+  organizationId String
+  organization   Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  role           RoleName
+  permission     PermissionName
+  allowed        Boolean        @default(false)
+  updatedAt      DateTime       @updatedAt
+
+  @@unique([organizationId, role, permission])
+  @@index([organizationId, role])
+}
+
+model Department {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name           String
+  employees      Employee[]
+  users          User[]
+  policies       MonitoringPolicy[]
+
+  @@unique([organizationId, name])
+  @@index([organizationId])
+}
+
+model Employee {
+  id               String             @id @default(cuid())
+  organizationId   String
+  organization     Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  externalId       String?
+  employeeNumber   String?
+  name             String
+  email            String
+  designation      String?
+  departmentId     String?
+  department       Department?        @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  managerId        String?
+  manager          Employee?          @relation("EmployeeManager", fields: [managerId], references: [id], onDelete: SetNull)
+  reports          Employee[]         @relation("EmployeeManager")
+  workLocation     String?
+  status           EmploymentStatus   @default(ACTIVE)
+  devices          Device[]
+  enrollments      DeviceEnrollment[]
+  activitySessions ActivitySession[]
+  browserActivity  BrowserActivity[]
+  applicationActivity ApplicationActivity[]
+  screenshots        Screenshot[]
+  policies         MonitoringPolicy[]
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+
+  @@unique([organizationId, email])
+  @@unique([organizationId, externalId])
+  @@index([organizationId, departmentId, status])
+}
+
+model Device {
+  id                   String            @id @default(cuid())
+  organizationId       String
+  organization         Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  deviceKeyHash        String            @unique
+  name                 String
+  employeeId           String?
+  employee             Employee?         @relation(fields: [employeeId], references: [id], onDelete: SetNull)
+  osName               String?
+  osVersion            String?
+  manufacturer         String?
+  model                String?
+  processor            String?
+  ramBytes             BigInt?
+  storageBytes         BigInt?
+  agentVersion         String?
+  presence             DevicePresence    @default(OFFLINE)
+  employeePresence     EmployeePresence  @default(ACTIVE)
+  lastConnectedAt      DateTime?
+  registeredAt         DateTime          @default(now())
+  revokedAt            DateTime?
+  appliedPolicyVersion Int?
+  appliedPolicyId      String?
+  appliedPolicy        MonitoringPolicy? @relation("AppliedPolicy", fields: [appliedPolicyId], references: [id], onDelete: SetNull)
+  lastSequence         BigInt            @default(0)
+  heartbeats           DeviceHeartbeat[]
+  activitySessions     ActivitySession[]
+  policyViolations     PolicyViolation[]
+  browserActivity      BrowserActivity[]
+  applicationActivity  ApplicationActivity[]
+  policies             MonitoringPolicy[]
+  policyExceptions     PolicyException[]
+  commands             DeviceCommand[]
+  screenshots          Screenshot[]
+
+  @@index([organizationId, presence])
+  @@index([organizationId, employeeId])
+}
+
+model DeviceEnrollment {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  tokenHash      String       @unique
+  employeeId     String?
+  employee       Employee?    @relation(fields: [employeeId], references: [id], onDelete: SetNull)
+  deviceName     String?
+  createdById    String?
+  createdBy      User?        @relation("EnrollmentCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  expiresAt      DateTime
+  consumedAt     DateTime?
+  createdAt      DateTime     @default(now())
+
+  @@index([organizationId, expiresAt, consumedAt])
+}
+
+model DeviceHeartbeat {
+  id               String           @id @default(cuid())
+  deviceId         String
+  device           Device           @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  receivedAt       DateTime         @default(now())
+  employeePresence EmployeePresence
+  agentVersion     String?
+
+  @@index([deviceId, receivedAt])
+}
+
+model MonitoringPolicy {
+  id                    String       @id @default(cuid())
+  organizationId        String
+  organization          Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name                  String
+  scope                 PolicyScope  @default(ORGANIZATION)
+  departmentId          String?
+  department            Department?  @relation(fields: [departmentId], references: [id], onDelete: Cascade)
+  employeeId            String?
+  employee              Employee?    @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  deviceId              String?
+  device                Device?      @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  idleThresholdSeconds  Int          @default(300)
+  warningSeconds        Int          @default(30)
+  autoLock              Boolean      @default(false)
+  captureScreenshots    Boolean      @default(false)
+  screenshotIntervalSeconds Int      @default(300)
+  websiteAllowlist      String[]     @default([])
+  websiteBlocklist      String[]     @default([])
+  applicationAllowlist  String[]     @default([])
+  applicationBlocklist  String[]     @default([])
+  workingHours          Json?
+  active                Boolean      @default(true)
+  version               Int          @default(1)
+  createdAt             DateTime     @default(now())
+  updatedAt             DateTime     @updatedAt
+  versions              PolicyVersion[]
+  appliedDevices        Device[]      @relation("AppliedPolicy")
+
+  @@index([organizationId, scope, active])
+  @@index([organizationId, departmentId])
+  @@index([organizationId, employeeId])
+  @@index([organizationId, deviceId])
+}
+
+model PolicyVersion {
+  id        String          @id @default(cuid())
+  policyId  String
+  policy    MonitoringPolicy @relation(fields: [policyId], references: [id], onDelete: Cascade)
+  version   Int
+  snapshot  Json
+  createdAt DateTime        @default(now())
+
+  @@unique([policyId, version])
+  @@index([policyId, createdAt])
+}
+
+model PolicyException {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  deviceId       String
+  device         Device       @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  reason         String
+  expiresAt      DateTime
+  createdById    String?
+  createdBy      User?        @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt      DateTime     @default(now())
+
+  @@index([organizationId, deviceId, expiresAt])
+}
+
+model DeviceCommand {
+  id             String             @id @default(cuid())
+  organizationId String
+  organization   Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  deviceId       String
+  device         Device             @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  requestedById  String?
+  requestedBy    User?              @relation(fields: [requestedById], references: [id], onDelete: SetNull)
+  type           DeviceCommandType
+  status         DeviceCommandStatus @default(PENDING)
+  requestedAt    DateTime           @default(now())
+  expiresAt      DateTime
+  completedAt    DateTime?
+  result         String?
+  notification   Notification?
+
+  @@index([organizationId, requestedAt])
+  @@index([deviceId, status, expiresAt])
+}
+
+model ActivitySession {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  employeeId     String?
+  employee       Employee?    @relation(fields: [employeeId], references: [id], onDelete: SetNull)
+  deviceId       String
+  device         Device       @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  kind           ActivityKind
+  startedAt      DateTime
+  endedAt        DateTime?
+  eventKey       String
+  createdAt      DateTime     @default(now())
+
+  @@unique([organizationId, eventKey])
+  @@index([organizationId, startedAt])
+  @@index([deviceId, startedAt])
+}
+
+model BrowserActivity {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  deviceId       String
+  device         Device       @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  employeeId     String?
+  employee       Employee?    @relation(fields: [employeeId], references: [id], onDelete: SetNull)
+  eventKey       String
+  browser        BrowserName
+  domain         String
+  startedAt      DateTime
+  endedAt        DateTime
+  createdAt      DateTime     @default(now())
+
+  @@unique([organizationId, eventKey])
+  @@index([organizationId, startedAt])
+  @@index([organizationId, domain, startedAt])
+  @@index([deviceId, startedAt])
+}
+
+model ApplicationActivity {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  deviceId       String
+  device         Device       @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  employeeId     String?
+  employee       Employee?    @relation(fields: [employeeId], references: [id], onDelete: SetNull)
+  eventKey       String
+  executableName String
+  startedAt      DateTime
+  endedAt        DateTime
+  createdAt      DateTime     @default(now())
+
+  @@unique([organizationId, eventKey])
+  @@index([organizationId, startedAt])
+  @@index([organizationId, executableName, startedAt])
+  @@index([deviceId, startedAt])
+}
+
+model Screenshot {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  deviceId       String
+  device         Device       @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  employeeId     String?
+  employee       Employee?    @relation(fields: [employeeId], references: [id], onDelete: SetNull)
+  eventKey       String
+  imageData      Bytes
+  capturedAt     DateTime
+  createdAt      DateTime     @default(now())
+
+  @@unique([organizationId, eventKey])
+  @@index([organizationId, capturedAt])
+  @@index([deviceId, capturedAt])
+}
+
+model PolicyViolation {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  deviceId       String
+  device         Device       @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  eventKey       String?
+  policyName     String
+  reason         String
+  occurredAt     DateTime     @default(now())
+
+  @@index([organizationId, occurredAt])
+  @@unique([organizationId, eventKey])
+}
+
+model Notification {
+  id             String             @id @default(cuid())
+  organizationId String
+  organization   Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  title          String
+  body           String
+  status         NotificationStatus @default(PENDING)
+  deviceCommandId String?            @unique
+  deviceCommand   DeviceCommand?     @relation(fields: [deviceCommandId], references: [id], onDelete: SetNull)
+  createdAt      DateTime           @default(now())
+
+  @@index([organizationId, status, createdAt])
+}
+
+model RefreshToken {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String    @unique
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId, expiresAt])
+}
+
+model AuditLog {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  actorUserId    String?
+  actor          User?        @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+  action         String
+  targetType     String?
+  targetId       String?
+  metadata       Json?
+  occurredAt     DateTime     @default(now())
+
+  @@index([organizationId, occurredAt])
+  @@index([actorUserId, occurredAt])
+}

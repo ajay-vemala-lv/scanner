@@ -1,0 +1,1 @@
+ALTER TYPE "PermissionName" ADD VALUE 'REPORT_READ';

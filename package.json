@@ -1,0 +1,19 @@
+{
+  "name": "luvetha-workforce-endpoint-management",
+  "private": true,
+  "version": "0.1.0",
+  "workspaces": ["front-end", "back-end", "shared", "browser-extension"],
+  "scripts": {
+    "dev": "node --env-file-if-exists=.env ./node_modules/concurrently/dist/bin/concurrently.js -n api,web -c blue,magenta \"npm run dev -w back-end\" \"npm run dev -w front-end\"",
+    "build": "npm run build -w shared && npm run build -w back-end && npm run build -w front-end && npm run build -w browser-extension",
+    "typecheck": "npm run build -w shared && npm run typecheck -w back-end && npm run typecheck -w front-end && npm run typecheck -w browser-extension",
+    "test": "npm run build -w shared && npm run build -w back-end && npm run build -w browser-extension && node tests/backend/auth.test.mjs",
+    "test:integration": "npm run build -w shared && npm run build -w back-end && node --test tests/backend/database.integration.test.mjs",
+    "db:generate": "node ./node_modules/prisma/build/index.js generate --schema back-end/prisma/schema.prisma",
+    "db:migrate": "node --env-file=.env ./node_modules/prisma/build/index.js migrate dev --schema back-end/prisma/schema.prisma",
+    "db:deploy": "node --env-file=.env ./node_modules/prisma/build/index.js migrate deploy --schema back-end/prisma/schema.prisma",
+    "admin:provision": "node --env-file=.env --import tsx back-end/scripts/provision-admin.ts"
+  },
+  "devDependencies": { "concurrently": "^9.1.2", "typescript": "^5.7.3" },
+  "engines": { "node": ">=22" }
+}

@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "Luvetha Workforce Activity",
+  "version": "0.1.0",
+  "description": "Disclosed domain-only work activity tracking for managed browser profiles.",
+  "incognito": "not_allowed",
+  "permissions": ["tabs", "idle", "storage", "alarms", "nativeMessaging", "declarativeNetRequest"],
+  "background": { "service_worker": "background.js", "type": "module" },
+  "action": { "default_title": "Luvetha activity status", "default_popup": "popup.html" },
+  "web_accessible_resources": [{ "resources": ["blocked.html"], "matches": ["http://*/*", "https://*/*"] }]
+}

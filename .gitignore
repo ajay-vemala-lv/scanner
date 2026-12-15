@@ -1,0 +1,16 @@
+node_modules/
+dist/
+.env
+.env.*
+!.env.example
+coverage/
+*.tsbuildinfo
+*.log
+*.db
+*.db-journal
+back-end/generated/
+front-end/.vite/
+desktop-agent/**/bin/
+desktop-agent/**/obj/
+desktop-agent/.packages/
+desktop-agent/artifacts/
