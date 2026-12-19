@@ -58,7 +58,8 @@ describe("login input validation", () => {
 
 describe("organization record validation", () => {
   it("requires valid employee names and email addresses", () => {
-    assert.equal(createEmployeeSchema.safeParse({ name: "Ada Example", email: "ada@example.com" }).success, true);
+    assert.equal(createEmployeeSchema.safeParse({ name: "Ada Example", email: "ada@example.com", departmentId: "cm123456789012345678901234" }).success, true);
+    assert.equal(createEmployeeSchema.safeParse({ name: "Ada Example", email: "ada@example.com" }).success, false);
     assert.equal(createEmployeeSchema.safeParse({ name: "A", email: "invalid" }).success, false);
   });
   it("bounds department names", () => {
@@ -230,8 +231,8 @@ describe("device application activity reads without database access", () => {
     assert.equal(calls.activity.where.deviceId, deviceId);
     assert.equal(calls.activity.where.organizationId, principal.organizationId);
     assert.deepEqual(calls.activity.where.executableName, { contains: "notepad", mode: "insensitive" });
-    assert.equal(calls.activity.where.startedAt.gte.toISOString(), query.from);
-    assert.equal(calls.activity.where.startedAt.lt.toISOString(), query.to);
+    assert.equal(calls.activity.where.startedAt.gte.toISOString(), new Date(query.from).toISOString());
+    assert.equal(calls.activity.where.startedAt.lt.toISOString(), new Date(query.to).toISOString());
     assert.equal(calls.activity.take, 2);
   });
 
@@ -338,7 +339,7 @@ describe("policy and application activity contracts", () => {
     assert.equal(parsed.success, true);
     if (parsed.success) {
       assert.equal(parsed.data.captureScreenshots, false);
-      assert.equal(parsed.data.screenshotIntervalSeconds, 300);
+      assert.equal(parsed.data.screenshotIntervalSeconds, 600);
     }
     assert.equal(createPolicySchema.safeParse({ ...policy, captureScreenshots: true, screenshotIntervalSeconds: 60 }).success, false);
     assert.equal(deviceScreenshotSchema.safeParse({ eventId: "8e39a5f0-47c3-45c2-85f1-39219cb3a522", capturedAt: new Date().toISOString(), imageBase64: "ZmFrZQ==" }).success, true);

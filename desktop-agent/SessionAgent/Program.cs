@@ -129,7 +129,7 @@ internal sealed class AgentWindow : Form
             {
                 _lockTask = ApplyIdleLockAsync();
             }
-            var screenshotInterval = TimeSpan.FromSeconds(_policy?.ScreenshotIntervalSeconds ?? 300);
+            var screenshotInterval = TimeSpan.FromSeconds(_policy?.ScreenshotIntervalSeconds ?? 600);
             if (!_deviceLocked && _policy?.CaptureScreenshots == true && now - _lastScreenshotCapture >= screenshotInterval)
             {
                 _lastScreenshotCapture = now;
@@ -306,46 +306,39 @@ internal sealed class AgentWindow : Form
         catch (HttpRequestException) { /* Keep the last authenticated policy while temporarily offline. */ }
     }
 
-    private async Task FlushOutboxAsync()
+    private async Task FlushApplicationsAsync()
+    {
+        var items = await _outbox.ReadApplicationBatchAsync(50, CancellationToken.None);
+        if (items.Count == 0) return;
+        var acknowledged = await _api.SendApplicationActivityAsync(items, CancellationToken.None);
+        await _outbox.AcknowledgeApplicationsAsync(acknowledged, CancellationToken.None);
+    }
+
+    private async Task FlushSessionsAsync()
     {
         var items = await _outbox.ReadBatchAsync(50, CancellationToken.None);
-        if (items.Count > 0)
-        {
-            var acknowledged = await _api.SendActivitySessionsAsync(items, CancellationToken.None);
-            await _outbox.AcknowledgeAsync(acknowledged, CancellationToken.None);
-        }
-        var applications = await _outbox.ReadApplicationBatchAsync(50, CancellationToken.None);
-        if (applications.Count > 0)
-        {
-            var acknowledged = await _api.SendApplicationActivityAsync(applications, CancellationToken.None);
-            await _outbox.AcknowledgeApplicationsAsync(acknowledged, CancellationToken.None);
-        }
+        if (items.Count == 0) return;
+        var acknowledged = await _api.SendActivitySessionsAsync(items, CancellationToken.None);
+        await _outbox.AcknowledgeAsync(acknowledged, CancellationToken.None);
+    }
+
+    private async Task FlushScreenshotsAsync()
+    {
         var screenshots = await _outbox.ReadScreenshotBatchAsync(1, CancellationToken.None);
         foreach (var screenshot in screenshots)
         {
-            try { await _api.SendScreenshotAsync(screenshot, CancellationToken.None); }
+            try
+            {
+                await _api.SendScreenshotAsync(screenshot, CancellationToken.None);
+                await _outbox.AcknowledgeScreenshotAsync(screenshot.EventId, CancellationToken.None);
+            }
             catch (HttpRequestException error) when (error.StatusCode == System.Net.HttpStatusCode.Forbidden)
             {
                 Debug.WriteLine("Queued screenshot discarded because current device policy does not allow upload.");
+                await _outbox.AcknowledgeScreenshotAsync(screenshot.EventId, CancellationToken.None);
             }
-            await _outbox.AcknowledgeScreenshotAsync(screenshot.EventId, CancellationToken.None);
-            Array.Clear(screenshot.ImageData, 0, screenshot.ImageData.Length);
+            finally { Array.Clear(screenshot.ImageData, 0, screenshot.ImageData.Length); }
         }
-    }
-
-    private void TrackForegroundApplication(string executableName, DateTimeOffset now)
-    {
-        if (string.Equals(executableName, _applicationName, StringComparison.OrdinalIgnoreCase) && now - _applicationStarted < TimeSpan.FromMinutes(1)) return;
-        if (_applicationName.Length > 0 && now > _applicationStarted)
-        {
-            var item = new ApplicationActivityItem(Guid.NewGuid(), _applicationName, _applicationStarted, now);
-            _ = _outbox.EnqueueApplicationAsync(item, CancellationToken.None).ContinueWith(task =>
-            {
-                if (task.Exception is not null) Debug.WriteLine($"Application outbox write failed: {task.Exception.GetBaseException().GetType().Name}");
-            }, TaskScheduler.Default);
-        }
-        _applicationName = executableName;
-        _applicationStarted = now;
     }
 
     private void EnforceApplicationPolicy(string executableName, DateTimeOffset now)
@@ -401,15 +394,12 @@ internal sealed class AgentWindow : Form
         }
     }
 
-    private void Transition(string newKind, DateTimeOffset? at = null)
+    private async Task TransitionAsync(string newKind, DateTimeOffset? at = null)
     {
         var now = at ?? DateTimeOffset.UtcNow;
         if (now <= _stateStarted) return;
         var ended = new ActivitySessionItem(Guid.NewGuid(), _activityKind, _stateStarted, now);
-        _ = _outbox.EnqueueAsync(ended, CancellationToken.None).ContinueWith(task =>
-        {
-            if (task.Exception is not null) Debug.WriteLine($"Outbox write failed: {task.Exception.GetBaseException().GetType().Name}");
-        }, TaskScheduler.Default);
+        await _outbox.EnqueueAsync(ended, CancellationToken.None);
         _activityKind = newKind;
         _stateStarted = now;
     }
@@ -417,7 +407,7 @@ internal sealed class AgentWindow : Form
     private void ShowStatus()
     {
         var status = _deviceLocked ? "Locked" : _activityKind == "IDLE" ? "Idle" : "Active";
-        MessageBox.Show($"Monitoring status: {status}\nForeground application: {_foregroundApp}\nPolicy: {_policy?.Name ?? "Default device settings"}\nScreenshots: {(_policy?.CaptureScreenshots == true ? $"every {_policy.ScreenshotIntervalSeconds} seconds while unlocked" : "disabled by policy")}\n\nOnly application executable names and active/idle intervals are recorded. Keystrokes and window titles are not collected.", "Luvetha workforce agent", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        MessageBox.Show($"Monitoring status: {status}\nForeground application: {_foregroundApp}\nPolicy: {_policy?.Name ?? "Default device settings"}\nScreenshots: {(_policy?.CaptureScreenshots == true ? $"every {_policy.ScreenshotIntervalSeconds / 60} minutes while unlocked" : "disabled by policy")}\n\nOnly application executable names and active/idle intervals are recorded. Keystrokes and window titles are not collected.", "Luvetha workforce agent", MessageBoxButtons.OK, MessageBoxIcon.Information);
     }
 
     [DllImport("wtsapi32.dll", SetLastError = true)] private static extern bool WTSRegisterSessionNotification(IntPtr windowHandle, int flags);

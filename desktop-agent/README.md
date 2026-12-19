@@ -1,6 +1,6 @@
-﻿# Windows agent components
+# Windows agent components
 
-These .NET 10 projects are source implementation. The SDK is available in the current environment, but a required NuGet package (`Microsoft.Data.Sqlite.Core` 10.0.16) is missing from its local cache. Publishing was attempted without restoring/installing dependencies and therefore did not complete. No agent was installed or run.
+These .NET 10 projects build as self-contained Windows x64 clients. Run `Publish-Agents.ps1` to restore cached dependencies, publish all three clients, and create `artifacts/Luvetha-Windows-Agent-win-x64.zip`. No employee device was enrolled or installed from this workspace; runtime reporting still needs an end-to-end managed-device check.
 
 ## Implemented source in this slice
 
@@ -17,20 +17,18 @@ These .NET 10 projects are source implementation. The SDK is available in the cu
 
 ## Local development
 
-On Windows with the .NET 10 SDK and restored NuGet dependencies, publish the clients as self-contained executables:
+On Windows with the .NET 10 SDK, publish and package the clients:
 
 ```powershell
-dotnet publish desktop-agent/EnrollmentTool/EnrollmentTool.csproj -c Release -r win-x64 --self-contained true
-dotnet publish desktop-agent/SessionAgent/SessionAgent.csproj -c Release -r win-x64 --self-contained true
-dotnet publish desktop-agent/NativeMessagingHost/NativeMessagingHost.csproj -c Release -r win-x64 --self-contained true
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\desktop-agent\Publish-Agents.ps1
 ```
 
-Use `EnrollmentTool` with an administrator-created enrollment token and an HTTPS API URL; HTTP is accepted only for loopback development. Register the host with the actual extension IDs from the managed Chrome and Edge profiles. A registration token expires after 15 minutes and can be used once. Publishing alone does not register the host or install/start monitoring.
+The resulting package includes `Install-EmployeeAgent.ps1` and `Windows-Employee-Quickstart.md`. An administrator must first create a single-use enrollment token and provide the HTTPS API URL. Enrollment tokens expire after 15 minutes and can be used once. Browser domain collection additionally requires the managed extension and native host registration using the actual extension IDs.
 
 The host and session agent read the device secret from `%LOCALAPPDATA%\Luvetha\Workforce\device-credential.bin`; the secret is DPAPI-protected to the signed-in Windows user. The host forwards browser metadata over HTTPS to the device API and returns only event IDs acknowledged by the server. The session agent stores closed active/idle intervals in a SQLite outbox with DPAPI-protected payloads, refreshes the effective device policy, and sends a durable monotonic heartbeat sequence.
 
-For an explicitly approved test device, enrollment, native host registration, and the user logon task are separate manual steps. To remove the user logon task, run `Uninstall-SessionAgent.ps1`; to remove the native host registration, run `Uninstall-NativeMessagingHost.ps1`. Do not execute these install steps during builds or code validation.
+The employee setup script enrolls the current Windows user, registers the visible session agent to start at sign-in, and starts it immediately. Browser native host registration remains an optional separate step. To remove the user logon task, run `Uninstall-SessionAgent.ps1`; to remove the native host registration, run `Uninstall-NativeMessagingHost.ps1`.
 
 ## Still required
 
-Screenshot payloads are DPAPI-protected in the local retry queue, capped at 24 queued captures, limited to one upload per device per four minutes, capped at 5,000 stored captures per organization by default, and retained for 30 days by default. Screenshot review is tenant-scoped, restricted to organization/IT administrators, and image opens are audited. Windows runtime behavior has not been verified. The Windows Service and service-to-session IPC, service-mode credential management, OS-level Windows application enforcement (AppLocker/WDAC), compatibility/recovery flow, secure update mechanism, WiX MSI, and xUnit coverage remain. App rules only ask the current foreground app to close; they cannot prevent relaunch or stop background apps. Do not install this source into production before Windows compilation, security review, signing, and managed-profile testing.
+Device policies default to screenshots disabled and a 10-minute interval; administrators can enable captures and configure intervals from 5 to 60 minutes. Screenshot payloads are DPAPI-protected in the local retry queue, capped at 24 queued captures, limited to one upload per device per four minutes, capped at 5,000 stored captures per organization by default, and retained for 30 days by default. Screenshot review is tenant-scoped, restricted to organization/IT administrators, and image opens are audited. The Windows clients compile, but managed-device runtime behavior remains unverified. A Windows Service and service-to-session IPC, service-mode credential management, OS-level Windows application enforcement (AppLocker/WDAC), compatibility/recovery flow, secure update mechanism, WiX MSI, code signing, security review, and xUnit coverage remain. App rules only ask the current foreground app to close; they cannot prevent relaunch or stop background apps. Complete security review, signing, and managed-profile testing before production rollout.

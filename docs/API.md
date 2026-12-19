@@ -27,6 +27,7 @@ Base path: `/api`. Interactive OpenAPI documentation is served at `/api/docs` by
 ## Managed device bootstrap
 
 - `POST /admin/device-enrollments` — IT/org admins issue a 15-minute, single-use enrollment token, optionally bound to an active employee. The plaintext is returned once; only its SHA-256 digest is stored. Issuance is audited.
+- `GET /admin/device-enrollments/{enrollmentId}` — authorized admins check a tenant-scoped token's expiry and consumption status. The token is never returned again.
 - `POST /device/enroll` — consumes a valid enrollment token, stores the new device credential as a digest, records its initial heartbeat, and returns the device secret once for secure local storage.
 - `POST /device/heartbeat` — authenticates with `Authorization: Device <secret>`. A positive, strictly increasing device sequence number prevents replay. Heartbeats update presence and append a server-timestamped record.
 - `POST /device/activity-sessions` — accepts batches of closed active/idle intervals with stable UUID event IDs. Device and employee ownership are derived from the credential, duplicate events are ignored, and overlapping intervals are unioned by the dashboard.
@@ -49,7 +50,7 @@ Base path: `/api`. Interactive OpenAPI documentation is served at `/api/docs` by
 - `GET /device/policy` — authenticated agent receives its most specific active policy (device, employee, department, organization) or an active exception.
 - `POST /device/policy/ack` — agent reports the version it applied; the server records the acknowledgement.
 
-The Windows agent source warns before idle lock, can lock the workstation, and asks restricted foreground apps to close; this does not prevent relaunch. It shows a monitoring notice and captures the primary display every five minutes while unlocked. OS-level Windows application enforcement, compatibility/recovery, and Windows runtime verification remain outstanding.
+The Windows agent source warns before idle lock, can lock the workstation, and asks restricted foreground apps to close; this does not prevent relaunch. It shows a monitoring notice. Screenshot capture is disabled by default; an acknowledged policy can enable primary-display captures and set an interval from 5 to 60 minutes (10 minutes by default) while the device is unlocked. The Windows clients compile, but managed-device runtime verification, OS-level Windows application enforcement, and compatibility/recovery remain outstanding.
 
 Enrollment material and device secrets must be delivered only over HTTPS and stored by the agent using Windows protected credential storage. A lost enrollment response requires issuing a new token; registration cannot replay the consumed token.
 

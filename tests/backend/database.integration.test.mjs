@@ -30,7 +30,7 @@ test("isolated PostgreSQL integration: tenant keys, policy defaults, and refresh
     assert.equal(policy.idleThresholdSeconds, 300);
     assert.equal(policy.warningSeconds, 30);
     assert.equal(policy.captureScreenshots, false);
-    assert.equal(policy.screenshotIntervalSeconds, 300);
+    assert.equal(policy.screenshotIntervalSeconds, 600);
 
     const violationKey = `${deviceA.id}:synthetic-violation`;
     const violation = { organizationId: orgA.id, deviceId: deviceA.id, eventKey: violationKey, policyName: policy.name, reason: "Synthetic restricted application event" };

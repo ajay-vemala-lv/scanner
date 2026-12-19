@@ -1,4 +1,4 @@
-﻿# Progress
+# Progress
 
 Last updated: 2026-12-14
 
@@ -6,7 +6,7 @@ Last updated: 2026-12-14
 
 - Refresh rotation now conditionally claims the old token in a transaction, so concurrent requests cannot both create replacement tokens. Login and session responses include effective tenant permissions; frontend navigation, route gates, and device actions use them.
 - Device inventory and dashboard derive connection status from authenticated heartbeat freshness. `DEVICE_OFFLINE_TIMEOUT_SECONDS` defaults to 120 seconds; employee activity remains a separate field. Authorized same-organization reassignment validates active employees, clears cached policy acknowledgement, and writes an audit event.
-- New policies default to a 300-second idle threshold and 30-second warning window. Screenshot capture defaults off; the agent captures only under an acknowledged enabled policy and skips locked sessions. Uploads validate JPEG payloads, are limited to one per device per four minutes, capped to 5,000 stored screenshots per organization by default, and retained for 30 days by default.
+- New policies default to a 300-second idle threshold and 30-second warning window. Screenshot capture defaults off with a configurable 10-minute interval (5–60 minutes); the agent captures only under an acknowledged enabled policy and skips locked sessions. Uploads validate JPEG payloads, are limited to one per device per four minutes, capped to 5,000 stored screenshots per organization by default, and retained for 30 days by default.
 - Application restriction events now have a device-authenticated ingestion route, idempotency key, and dashboard list. Recent typed device-command outcomes are also shown to users with command permission. Windows enforcement remains best-effort foreground close requests. The agent’s pending violation retry queue is bounded in memory and does not survive process restart.
 - Retention cleanup uses batches of at most 500 records per entity and 10 batches per sweep for screenshots and activity tables. The Prisma migration source of truth is `back-end/prisma/migrations/`; `database/migrations/` is archival.
 - Applied additive migrations `20261214180000_screenshot_controls_and_idle_default` and `20261214190000_policy_violation_event_keys` to the existing local database after confirming each migration status. They preserve existing rows and do not enable screenshots on existing policies.
@@ -19,7 +19,7 @@ Last updated: 2026-12-14
 - `npm.cmd test` — passed: 32 tests, 10 suites.
 - `npm.cmd run test:integration` against the separate migrated test database — passed: 1 test covering tenant-scoped data, unique event retry behavior, screenshot policy defaults, concurrent refresh rotation, and command state acknowledgement.
 - Prisma client generation and the two additive local migrations — passed.
-- .NET 10 SDK is installed at `C:\Program Files\dotnet\dotnet.exe`. Publish was attempted for EnrollmentTool, SessionAgent, and NativeMessagingHost; all three failed with NETSDK1064 because `Microsoft.Data.Sqlite.Core` 10.0.16 is not present in the local NuGet cache. Dependency restore/install was not performed. Windows binaries and runtime behavior are therefore unverified.
+- .NET 10 SDK published EnrollmentTool, SessionAgent, and NativeMessagingHost as self-contained Windows x64 clients using cached NuGet packages. The SessionAgent compile blockers were fixed, and `desktop-agent/artifacts/Luvetha-Windows-Agent-win-x64.zip` contains the employee setup scripts and all three clients. No employee device was enrolled or installed; managed-device runtime behavior remains unverified.
 - No agent was installed or started, no native host was registered, and no screenshot or lock action was triggered. Browser policy behavior and endpoint flows still require the ordered manual test in the README after Windows dependencies are available.
 
 ## Completed in the current Phase 1 foundation slice

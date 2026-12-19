@@ -129,6 +129,16 @@ app.post("/api/admin/device-enrollments", requireAuth, requirePermission("DEVICE
   } catch (error) { next(error); }
 });
 
+app.get("/api/admin/device-enrollments/:enrollmentId", requireAuth, requirePermission("DEVICE_ENROLL"), async (req, res, next) => {
+  try {
+    const enrollmentId = z.string().cuid().safeParse(req.params.enrollmentId);
+    if (!enrollmentId.success) { res.status(400).json({ error: "Invalid enrollment ID" }); return; }
+    const enrollment = await prisma.deviceEnrollment.findFirst({ where: { id: enrollmentId.data, organizationId: req.principal!.organizationId }, select: { consumedAt: true, expiresAt: true } });
+    if (!enrollment) { res.status(404).json({ error: "Enrollment not found in this organization" }); return; }
+    res.json({ consumedAt: enrollment.consumedAt?.toISOString() ?? null, expiresAt: enrollment.expiresAt.toISOString() });
+  } catch (error) { next(error); }
+});
+
 class EnrollmentConflict extends Error {}
 
 app.post("/api/device/enroll", deviceEnrollmentLimiter, async (req, res, next) => {
@@ -387,16 +397,18 @@ app.get("/api/screenshots/:screenshotId/image", requireAuth, requirePermission("
 
 app.get("/api/browser-activity", requireAuth, requirePermission("BROWSER_ACTIVITY_READ"), async (req, res, next) => {
   try {
-    const query = z.object({ search: z.string().trim().max(100).optional(), limit: z.coerce.number().int().min(1).max(100).default(25), cursor: z.string().optional(), from: z.string().datetime({ offset: true }).optional(), to: z.string().datetime({ offset: true }).optional() }).safeParse(req.query);
+    const query = z.object({ search: z.string().trim().max(100).optional(), deviceId: z.string().cuid().optional(), employeeId: z.string().cuid().optional(), departmentId: z.string().cuid().optional(), limit: z.coerce.number().int().min(1).max(100).default(25), cursor: z.string().optional(), from: z.string().datetime({ offset: true }).optional(), to: z.string().datetime({ offset: true }).optional() }).safeParse(req.query);
     if (!query.success) { res.status(400).json({ error: "Invalid query", issues: query.error.flatten() }); return; }
-    const { search, limit, cursor, from, to } = query.data;
+    const { search, deviceId, employeeId, departmentId: requestedDepartmentId, limit, cursor, from, to } = query.data;
     if (from && to && Date.parse(from) >= Date.parse(to)) { res.status(400).json({ error: "The from time must be earlier than the to time" }); return; }
-    const departmentId = req.principal!.role === "DEPARTMENT_MANAGER" ? req.principal!.departmentId ?? "__no_department__" : undefined;
+    const managerDepartmentId = req.principal!.role === "DEPARTMENT_MANAGER" ? req.principal!.departmentId ?? "__no_department__" : undefined;
+    const departmentId = managerDepartmentId ?? requestedDepartmentId;
     const rows = await prisma.browserActivity.findMany({
       where: {
         organizationId: req.principal!.organizationId,
         ...(search ? { domain: { contains: search.toLowerCase(), mode: "insensitive" } } : {}),
-        ...(departmentId ? { employee: { is: { departmentId } } } : {}),
+        ...(deviceId ? { deviceId } : {}),
+        ...(employeeId || departmentId ? { employee: { is: { organizationId: req.principal!.organizationId, ...(employeeId ? { id: employeeId } : {}), ...(departmentId ? { departmentId } : {}) } } } : {}),
         ...(from || to ? { startedAt: { ...(from ? { gte: new Date(from) } : {}), ...(to ? { lt: new Date(to) } : {}) } } : {})
       },
       orderBy: [{ startedAt: "desc" }, { id: "desc" }], take: limit + 1,
@@ -428,7 +440,7 @@ app.get("/api/devices", requireAuth, requirePermission("DEVICE_READ"), async (re
       where: { organizationId: req.principal!.organizationId, ...(search ? { name: { contains: search, mode: "insensitive" } } : {}) },
       orderBy: [{ name: "asc" }, { id: "asc" }], take: limit + 1,
       ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
-      select: { id: true, name: true, employeeId: true, employee: { select: { name: true, email: true } }, osName: true, osVersion: true, manufacturer: true, model: true, agentVersion: true, presence: true, employeePresence: true, lastConnectedAt: true, registeredAt: true, revokedAt: true, appliedPolicyVersion: true }
+      select: { id: true, name: true, employeeId: true, employee: { select: { name: true, email: true, employeeNumber: true, externalId: true, department: { select: { name: true } } } }, osName: true, osVersion: true, manufacturer: true, model: true, agentVersion: true, presence: true, employeePresence: true, lastConnectedAt: true, registeredAt: true, revokedAt: true, appliedPolicyVersion: true }
     });
     const hasMore = rows.length > limit;
     const items = rows.slice(0, limit);
@@ -837,7 +849,7 @@ app.get("/api/employees", requireAuth, requirePermission("EMPLOYEE_READ"), async
     const query = z.object({ search: z.string().trim().max(100).optional(), limit: z.coerce.number().int().min(1).max(100).default(25), cursor: z.string().optional() }).safeParse(req.query);
     if (!query.success) { res.status(400).json({ error: "Invalid query", issues: query.error.flatten() }); return; }
     const { search, limit, cursor } = query.data;
-    const rows = await prisma.employee.findMany({ where: { organizationId: req.principal!.organizationId, ...(req.principal!.role === "DEPARTMENT_MANAGER" ? { departmentId: req.principal!.departmentId ?? "__no_department__" } : {}), ...(search ? { OR: [{ name: { contains: search, mode: "insensitive" } }, { email: { contains: search, mode: "insensitive" } }] } : {}) }, orderBy: { name: "asc" }, take: limit + 1, ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}), include: { department: { select: { id: true, name: true } }, devices: { where: { revokedAt: null }, select: { id: true, name: true, presence: true, employeePresence: true } } } });
+    const rows = await prisma.employee.findMany({ where: { organizationId: req.principal!.organizationId, ...(req.principal!.role === "DEPARTMENT_MANAGER" ? { departmentId: req.principal!.departmentId ?? "__no_department__" } : {}), ...(search ? { OR: [{ name: { contains: search, mode: "insensitive" } }, { email: { contains: search, mode: "insensitive" } }] } : {}) }, orderBy: [{ name: "asc" }, { id: "asc" }], take: limit + 1, ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}), include: { department: { select: { id: true, name: true } }, devices: { where: { revokedAt: null }, select: { id: true, name: true, presence: true, employeePresence: true } } } });
     const hasMore = rows.length > limit;
     const page = rows.slice(0, limit);
     res.json({ items: page, nextCursor: hasMore ? page.at(-1)?.id ?? null : null });
@@ -850,6 +862,9 @@ app.post("/api/employees", requireAuth, requirePermission("EMPLOYEE_WRITE"), asy
     if (!parsed.success) { res.status(400).json({ error: "Invalid employee details", issues: parsed.error.flatten() }); return; }
     const input = parsed.data;
     const organizationId = req.principal!.organizationId;
+    if (!await prisma.department.findFirst({ where: { organizationId }, select: { id: true } })) {
+      res.status(400).json({ error: "Add a department before creating an employee" }); return;
+    }
     if (input.departmentId) {
       const department = await prisma.department.findFirst({ where: { id: input.departmentId, organizationId }, select: { id: true } });
       if (!department) { res.status(400).json({ error: "Department is not part of this organization" }); return; }
@@ -859,7 +874,7 @@ app.post("/api/employees", requireAuth, requirePermission("EMPLOYEE_WRITE"), asy
       if (!manager) { res.status(400).json({ error: "Manager is not an active employee in this organization" }); return; }
     }
     const normalizedEmail = input.email.toLowerCase();
-    const duplicate = await prisma.employee.findFirst({ where: { organizationId, OR: [{ email: normalizedEmail }, ...(input.externalId ? [{ externalId: input.externalId }] : [])] }, select: { id: true } });
+    const duplicate = await prisma.employee.findFirst({ where: { organizationId, OR: [{ email: { equals: normalizedEmail, mode: "insensitive" } }, ...(input.externalId ? [{ externalId: input.externalId }] : [])] }, select: { id: true } });
     if (duplicate) { res.status(409).json({ error: "An employee with this email or external ID already exists" }); return; }
     const employee = await prisma.$transaction(async tx => {
       const created = await tx.employee.create({ data: { ...input, email: normalizedEmail, organizationId }, include: { department: { select: { name: true } } } });
@@ -867,7 +882,10 @@ app.post("/api/employees", requireAuth, requirePermission("EMPLOYEE_WRITE"), asy
       return created;
     });
     res.status(201).json(employee);
-  } catch (error) { next(error); }
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") { res.status(409).json({ error: "An employee with this email or external ID already exists" }); return; }
+    next(error);
+  }
 });
 
 app.patch("/api/employees/:employeeId", requireAuth, requirePermission("EMPLOYEE_WRITE"), async (req, res, next) => {
@@ -879,6 +897,7 @@ app.patch("/api/employees/:employeeId", requireAuth, requirePermission("EMPLOYEE
     const current = await prisma.employee.findFirst({ where: { id: employeeId.data, organizationId }, select: { id: true } });
     if (!current) { res.status(404).json({ error: "Employee not found in this organization" }); return; }
     const input = parsed.data;
+    if (input.departmentId === null) { res.status(400).json({ error: "Every employee must have a department" }); return; }
     if (input.departmentId) {
       const department = await prisma.department.findFirst({ where: { id: input.departmentId, organizationId }, select: { id: true } });
       if (!department) { res.status(400).json({ error: "Department is not part of this organization" }); return; }
@@ -891,7 +910,7 @@ app.patch("/api/employees/:employeeId", requireAuth, requirePermission("EMPLOYEE
     const normalizedEmail = input.email?.toLowerCase();
     if (normalizedEmail || input.externalId) {
       const duplicate = await prisma.employee.findFirst({ where: { organizationId, id: { not: employeeId.data }, OR: [
-        ...(normalizedEmail ? [{ email: normalizedEmail }] : []),
+        ...(normalizedEmail ? [{ email: { equals: normalizedEmail, mode: "insensitive" as const } }] : []),
         ...(input.externalId ? [{ externalId: input.externalId }] : [])
       ] }, select: { id: true } });
       if (duplicate) { res.status(409).json({ error: "Another employee already uses this email or external ID" }); return; }
@@ -902,7 +921,10 @@ app.patch("/api/employees/:employeeId", requireAuth, requirePermission("EMPLOYEE
       return updated;
     });
     res.json(employee);
-  } catch (error) { next(error); }
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") { res.status(409).json({ error: "Another employee already uses this email or external ID" }); return; }
+    next(error);
+  }
 });
 
 app.get("/api/departments", requireAuth, requirePermission("DEPARTMENT_READ"), async (req, res, next) => {
@@ -952,6 +974,8 @@ app.delete("/api/departments/:departmentId", requireAuth, requirePermission("DEP
     const departmentId = z.string().cuid().safeParse(req.params.departmentId);
     if (!departmentId.success) { res.status(400).json({ error: "Invalid department ID" }); return; }
     const organizationId = req.principal!.organizationId;
+    const assignedEmployees = await prisma.employee.count({ where: { organizationId, departmentId: departmentId.data } });
+    if (assignedEmployees > 0) { res.status(409).json({ error: "Move employees to another department before deleting this one" }); return; }
     const deleted = await prisma.$transaction(async tx => {
       const result = await tx.department.deleteMany({ where: { id: departmentId.data, organizationId } });
       if (result.count !== 1) return false;
@@ -1041,7 +1065,7 @@ const openApi = {
     },
     "/api/employees": {
       get: { summary: "List organization employees", security: [{ bearerAuth: [] }], parameters: [{ in: "query", name: "search", schema: { type: "string", maxLength: 100 } }, { in: "query", name: "limit", schema: { type: "integer", minimum: 1, maximum: 100 } }, { in: "query", name: "cursor", schema: { type: "string" } }], responses: { "200": { description: "Employee page" } } },
-      post: { summary: "Create an employee", security: [{ bearerAuth: [] }], responses: { "201": { description: "Created" }, "403": { description: "Insufficient permissions" } } }
+      post: { summary: "Create an employee in an existing department", security: [{ bearerAuth: [] }], responses: { "201": { description: "Created" }, "400": { description: "Department is required or invalid" }, "403": { description: "Insufficient permissions" }, "409": { description: "Email or external ID already exists" } } }
     },
     "/api/employees/{employeeId}": {
       patch: { summary: "Update an organization employee or deactivate the record", security: [{ bearerAuth: [] }], parameters: [{ in: "path", name: "employeeId", required: true, schema: { type: "string" } }], responses: { "200": { description: "Updated employee" }, "400": { description: "Invalid employee data or cross-organization reference" }, "404": { description: "Employee not found in tenant" }, "409": { description: "Email or external ID already exists" } } }
@@ -1058,10 +1082,13 @@ const openApi = {
     },
     "/api/departments/{departmentId}": {
       patch: { summary: "Rename a department within the current organization", security: [{ bearerAuth: [] }], parameters: [{ in: "path", name: "departmentId", required: true, schema: { type: "string" } }], responses: { "200": { description: "Department renamed" }, "404": { description: "Department not found in tenant" }, "409": { description: "Department name already exists" } } },
-      delete: { summary: "Delete an organization department and clear its employee assignments", security: [{ bearerAuth: [] }], parameters: [{ in: "path", name: "departmentId", required: true, schema: { type: "string" } }], responses: { "204": { description: "Department deleted" }, "404": { description: "Department not found in tenant" } } }
+      delete: { summary: "Delete an organization department with no assigned employees", security: [{ bearerAuth: [] }], parameters: [{ in: "path", name: "departmentId", required: true, schema: { type: "string" } }], responses: { "204": { description: "Department deleted" }, "404": { description: "Department not found in tenant" }, "409": { description: "Move assigned employees before deleting" } } }
     },
     "/api/admin/device-enrollments": {
       post: { summary: "Issue a short-lived device enrollment token", security: [{ bearerAuth: [] }], responses: { "201": { description: "Single-use token returned once" }, "403": { description: "Insufficient permissions" } } }
+    },
+    "/api/admin/device-enrollments/{enrollmentId}": {
+      get: { summary: "Check whether an organization enrollment token was consumed", security: [{ bearerAuth: [] }], parameters: [{ in: "path", name: "enrollmentId", required: true, schema: { type: "string" } }], responses: { "200": { description: "Enrollment expiry and consumption status, without token material" }, "403": { description: "Insufficient permissions" }, "404": { description: "Enrollment not found in tenant" } } }
     },
     "/api/admin/role-permissions": {
       get: { summary: "Read configurable tenant role permissions", security: [{ bearerAuth: [] }], responses: { "200": { description: "Effective role permissions" }, "403": { description: "Insufficient permissions" } } }

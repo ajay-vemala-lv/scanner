@@ -13,4 +13,6 @@ front-end/.vite/
 desktop-agent/**/bin/
 desktop-agent/**/obj/
 desktop-agent/.packages/
+desktop-agent/.nuget-feed/
 desktop-agent/artifacts/
+.dotnet-cli/

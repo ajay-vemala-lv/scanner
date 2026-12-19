@@ -18,7 +18,7 @@ export const createEmployeeSchema = z.object({
   name: z.string().trim().min(2).max(120),
   email: z.string().trim().email().max(254),
   designation: z.string().trim().max(120).optional(),
-  departmentId: z.string().cuid().optional(),
+  departmentId: z.string().cuid(),
   managerId: z.string().cuid().optional(),
   workLocation: z.string().trim().max(120).optional()
 });
@@ -63,7 +63,7 @@ const policySettingsShape = {
   warningSeconds: z.number().int().min(0).max(600),
   autoLock: z.boolean(),
   captureScreenshots: z.boolean().default(false),
-  screenshotIntervalSeconds: z.number().int().min(300).max(3600).default(300),
+  screenshotIntervalSeconds: z.number().int().min(300).max(3600).default(600),
   websiteAllowlist: hostnameListSchema,
   websiteBlocklist: hostnameListSchema,
   applicationAllowlist: applicationListSchema,
@@ -195,7 +195,7 @@ export const deviceScreenshotSchema = z.object({
 
 export const dashboardSummarySchema = z.object({
   devices: z.object({ total: z.number().int().nonnegative(), online: z.number().int().nonnegative(), offline: z.number().int().nonnegative(), locked: z.number().int().nonnegative() }),
-  employees: z.object({ active: z.number().int().nonnegative(), idle: z.number().int().nonnegative() }),
+  employees: z.object({ total: z.number().int().nonnegative(), active: z.number().int().nonnegative(), idle: z.number().int().nonnegative() }),
   policyViolations: z.number().int().nonnegative(), pendingAlerts: z.number().int().nonnegative(), averageActiveMinutes: z.number().nonnegative(),
   activityByDay: z.array(z.object({ date: z.string(), activeMinutes: z.number().nonnegative(), idleMinutes: z.number().nonnegative() })),
   departmentActivity: z.array(z.object({ department: z.string(), activeMinutes: z.number().nonnegative() })),

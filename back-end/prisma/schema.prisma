@@ -273,7 +273,7 @@ model MonitoringPolicy {
   warningSeconds        Int          @default(30)
   autoLock              Boolean      @default(false)
   captureScreenshots    Boolean      @default(false)
-  screenshotIntervalSeconds Int      @default(300)
+  screenshotIntervalSeconds Int      @default(600)
   websiteAllowlist      String[]     @default([])
   websiteBlocklist      String[]     @default([])
   applicationAllowlist  String[]     @default([])

@@ -5,6 +5,8 @@ import { heartbeatIsFresh } from "./presence.js";
 
 export const applicationActivityQuerySchema = z.object({
   deviceId: z.string().cuid().optional(),
+  employeeId: z.string().cuid().optional(),
+  departmentId: z.string().cuid().optional(),
   search: z.string().trim().max(160).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(25),
   cursor: z.string().cuid().optional(),
@@ -25,21 +27,28 @@ export async function readApplicationActivityPage(
   now: Date,
   offlineTimeoutSeconds: number
 ) {
-  const { deviceId, search, limit, cursor, from, to } = query;
+  const { deviceId, employeeId, departmentId, search, limit, cursor, from, to } = query;
   const organizationId = principal.organizationId;
   const manager = principal.role === "DEPARTMENT_MANAGER";
   // A manager without a department must never match unassigned employees.
-  const employeeScope: Prisma.EmployeeWhereInput | undefined = manager
-    ? { organizationId, ...(principal.departmentId ? { departmentId: principal.departmentId } : { id: { in: [] } }) }
+  const noManagerDepartment = manager && !principal.departmentId;
+  const filteredEmployee: Prisma.EmployeeWhereInput | undefined = manager || employeeId || departmentId
+    ? {
+        organizationId,
+        ...(noManagerDepartment ? { id: { in: [] } } : employeeId ? { id: employeeId } : {}),
+        ...(manager && principal.departmentId
+          ? { AND: [{ departmentId: principal.departmentId }, ...(departmentId ? [{ departmentId }] : [])] }
+          : departmentId ? { departmentId } : {})
+      }
     : undefined;
   const deviceScope: Prisma.DeviceWhereInput = {
     organizationId,
-    ...(employeeScope ? { employee: { is: employeeScope } } : {})
+    ...(filteredEmployee ? { employee: { is: filteredEmployee } } : {})
   };
   const receiptScope: Prisma.ApplicationActivityWhereInput = {
     organizationId,
     ...(deviceId ? { deviceId } : {}),
-    ...(employeeScope ? { employee: { is: employeeScope }, device: { is: deviceScope } } : {})
+    ...(filteredEmployee ? { employee: { is: filteredEmployee }, device: { is: deviceScope } } : {})
   };
 
   let device;
